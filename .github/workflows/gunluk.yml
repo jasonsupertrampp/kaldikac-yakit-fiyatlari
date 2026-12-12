@@ -1,0 +1,43 @@
+name: Günlük yakıt fiyatı
+
+# Her sabah 05.00'te (Türkiye = 02.00 UTC) bir kez; GitHub yoğunken birkaç dakika gecikebilir.
+# Açık depoda standart çalıştırıcı ücretsizdir; ücretli çalıştırıcı, anahtar veya gizli bilgi yoktur.
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      tara:
+        description: 81 ili EPDK'den tek tek tara (yaklaşık 85 dakika; yalnızca deneme için)
+        type: boolean
+        default: false
+  # Güncelleyici değişince hemen denenir. Fiyat dosyasının kendi kaydı bunu tetiklemez.
+  push:
+    branches: [main]
+    paths: ['*.mjs', '.github/workflows/gunluk.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fiyat-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guncelle:
+    runs-on: ubuntu-latest
+    # Olağan süre 3 dakika. Toplu dosya gecikirse 81 il resmî servisten taranır (~85 dakika).
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fiyatları al ve denetle
+        run: node guncelle.mjs ${{ inputs.tara && '--tara' || '' }}
+      - name: Değiştiyse yayımla
+        run: |
+          git add fiyatlar.json
+          if git diff --cached --quiet; then echo "Değişiklik yok"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Fiyatlar: $(TZ=Europe/Istanbul date +%d.%m.%Y)"
+          git push
+          curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/fiyatlar.json" > /dev/null || true
